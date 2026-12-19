@@ -10,6 +10,7 @@
 
 [board]
 name = "elish"
+example = true
 soc = "SM8250-AC"                    # astide: kernel dts 全部落在 sm8250 家族（elish-sm8250.dtsi）；
                                      # ELISH/ELISH 的 LineageOS 通用板 TARGET_BOARD_PLATFORM := kona
 description = "Xiaomi Pad 5 Pro (Wi-Fi)"
@@ -52,7 +53,7 @@ fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustC
 first_lba = 0x290000               # verified 3x: OS1.0.2 ROM gpt_main0.bin (userdata first=0x290000, 4096B LBA)
                                    #            device fastboot partition-size:userdata=0x38737FB000 B
                                    #            enuma same-board measurement (k81)
-last_lba = 0x3b037fa               # 0x290000 + 0x38737FB000/4096 - 1; identical to enuma measured value
+last_lba = 0x1d387fa               # OUR unit (6GB/128GB, M2105K81AC): sysfs start 21495808 / size 223625176 (512B) ÷8 = 4096B LBA; 2026-12-19 root 实测 3x 交叉验证
 lba_bytes = 4096                     # measured 2026-10-23: blockdev --getss = 4096
 windows = [
   { name = "OS", component = "OS" },
@@ -251,7 +252,7 @@ tags_offset = 0x1e00000
 # with "FDT_ERR_EXISTS". sheng needs this block only because its stock DTB has no splash region.
 [payload]
 volume = "ELISHESP"                  # FAT label，≤11 字符
-size_mib = 192
+size_mib = 160                      # boot 槽 201326592 B(192 MiB) 需同时容纳 kernel+ramdisk，192 会溢出（2026-12-19 实测槽大小换算）
 loader = "firmware"
 title = "elish first boot: source 4K XNU to the panic screen"
 timeout = -1                         # umi 用 -1（停在菜单不自动选）；首轮 bring-up 比自动启动更好用
@@ -259,7 +260,7 @@ timeout = -1                         # umi 用 -1（停在菜单不自动选）�
 #   root: adb shell su -c 'cat /proc/iomem' ; adb shell cat /proc/meminfo
 #   sheng 用 0x80000000，pipa 用 0x980000000（多 bank）；umi 实测"三段 FDT DRAM bank 之和（含 4 GiB 以上）"
 #   = 0x2f9900000（12 GiB 机型）。elish 有 6/8 GiB 两个版本，**必须实读**。
-dram_size = "0x200000000"          # 256 GB storage tier => 8 GiB variant (elish combos: 6+128 / 8+256);
+dram_size = "0x180000000"          # OUR unit 6 GiB (6+128 combo): /proc/iomem 最高 bank 末尾 0x200000000-0x80000000 差值按 MemTotal 5832132kB 校核；2026-12-19 root 实测（原 0x200000000 为 8+256 机型值）
                                    # matches enuma 8 GiB measured unit (MemTotal 7793540 kB). Re-confirm on first boot.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"   # 主仓库的脚本（--skip-setup 用）
 panic_screen = true                  # 把 panic 屏打进 payload 里的内核副本：无 UART 时唯一的内核输出

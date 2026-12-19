@@ -1,0 +1,9 @@
+{
+  "sources": {
+    "UniXNU": {
+      "repository": "https://github.com/hpadmx/UniXNU.git",
+      "commit": "3c22002a312230e3eaed4acb26a235a160887d4d",
+      "ref": "master"
+    }
+  }
+}

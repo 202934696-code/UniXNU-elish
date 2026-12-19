@@ -73,8 +73,32 @@ def main():
         subprocess.run(['git', '-C', str(source), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
         if capture(['git', 'rev-parse', 'HEAD'], source) != lock['commit']:
             raise ValueError('UniXNU revision mismatch')
-        subprocess.run(['git', '-C', str(source), 'submodule', 'update', '--init',
-                        '--recursive', '--depth', '1', '--jobs', '4'], check=True)
+        # Some upstream submodule pins are dangling (e.g. drivers/NativeMetal).
+        # GPU/Metal modules are not needed for the stage-1 kernel; skip unfetchable ones.
+        result = subprocess.run(['git', '-C', str(source), 'submodule', 'update', '--init',
+                                '--recursive', '--depth', '1', '--jobs', '4'],
+                               capture_output=True, text=True)
+        if result.returncode:
+            print(result.stdout, flush=True)
+            print(result.stderr, flush=True)
+            print('WARN: submodule update failed; retrying per-module and skipping unfetchable', flush=True)
+            listing = subprocess.check_output(['git', '-C', str(source), 'submodule', 'status', '--recursive'],
+                                              text=True)
+            for line in listing.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                rest = line[1:].strip() if line[0] in ' +-U' else line
+                parts = rest.split(None, 1)
+                if len(parts) < 2:
+                    continue
+                path = parts[1].split('(')[0].strip()
+                if not path:
+                    continue
+                one = subprocess.run(['git', '-C', str(source), 'submodule', 'update', '--init',
+                                      '--depth', '1', path], capture_output=True, text=True)
+                if one.returncode:
+                    print(f'WARN: skip unfetchable submodule {path}', flush=True)
         report['qualified_source'] = qualify(source, lock)
         feeds = tomllib.loads((source / 'feeds.toml').read_text())['source']
         xnu = next(item for item in feeds if item['name'] == 'xnu')

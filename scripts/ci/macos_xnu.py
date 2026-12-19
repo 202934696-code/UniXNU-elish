@@ -123,6 +123,8 @@ def main():
             from unixnu.feeds import Module
             config = parse_config((ROOT / 'configs/elish_defconfig').read_text())
             disabled = {key: '0' for key in config if key.startswith('XNU_')}
+            # CRYPTO_BOOTSTRAP must stay 'source' or 'prelinked'; never '0'.
+            disabled['XNU_CRYPTO_BOOTSTRAP'] = 'source'
             modules = {('refer', item['name']): Module('refer', item['name'], source=item) for item in feeds}
             env = {key: value for key, value in os.environ.items()
                    if not key.startswith(('XNU_', 'UNIXNU_'))}

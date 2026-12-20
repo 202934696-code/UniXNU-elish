@@ -106,7 +106,7 @@ def main():
                     '-Wno-c99-designator', '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
                     '-Wno-unnecessary-virtual-specifier',
                     '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(ROOT / 'build/storage-abi/include')])
-    if root:
+    if verified:
         command.extend(['-DELISH_VERIFIED_ROOT=1', '-iquote', str(out)])
     if os.environ.get('XNU_NATIVE_LEGACY_DISPLAY') == '1':
         command.append('-DELISH_LEGACY_DISPLAY=1')

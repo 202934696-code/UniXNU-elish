@@ -1,0 +1,49 @@
+name: elish full probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: crystalWinter666/uefi-elish
+          ref: f03839d31a3f07e9e4b032fcf850ac0dfb9961a0
+          path: uefi-elish
+          submodules: recursive
+      - name: environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          python3 --version
+          df -h /
+          uname -m
+      - name: elish build support
+        run: git -C UniXNU apply ../device/patches/unixnu-build-support.patch
+      - name: tools
+        run: |
+          brew install dtc llvm lld cmake mtools blacktop/tap/ipsw
+      - name: check
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID || '958bdc0f' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/package.sh --check --os ipados-17.7.11-21H461
+          df -h /

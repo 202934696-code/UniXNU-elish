@@ -129,7 +129,9 @@ title = "elish：4 KiB XNU 到 panic 屏（阶段 1）"
 # DarwinBoot uses the live UEFI map to select usable memory and emits excluded ranges
 # for the XNU owner. The HOB screenshots are partial evidence, not the final UEFI map.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"
-root_policies = "{tree}/build/elish-ufs/elish-root-digests.bin"
+# RootPolicies 由 ci-full.sh 以 --root-policies 显式传入（SHNGROOT 摘要束）。
+# 不在此声明 root_policies：那会触发 UniXNU 的 verified-root 策略预检，
+# 而 21H461 没有对应的 scripts/policies 策略集。
 panic_screen = true
 kernel_args = [
   "-v",

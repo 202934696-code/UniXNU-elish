@@ -129,7 +129,7 @@ const uint8_t *loadRootDigests()
 #endif
 constexpr uint32_t lastLba(RootWindow window)
 {
-    return window.firstLba + (window.bytes - 1) / kBlockBytes;
+    return static_cast<uint32_t>(window.firstLba + (window.bytes - 1) / kBlockBytes);
 }
 static_assert(lastLba(kOS) < kSystemOS.firstLba && lastLba(kSystemOS) == 8909823 &&
               lastLba(kSystemOS) <= kUserdataLast);
@@ -232,8 +232,8 @@ void resetToFastboot(const char *message, bool hold)
             ring.text("\nELISH_XNU: recent kernel messages\n");
             const auto *buffer = msgbufp;
             if (buffer && buffer->msg_magic == MSG_MAGIC) {
-                const unsigned capacity = buffer->msg_size;
-                const unsigned end = buffer->msg_bufx;
+                const unsigned capacity = static_cast<unsigned>(buffer->msg_size);
+                const unsigned end = static_cast<unsigned>(buffer->msg_bufx);
                 if (capacity && capacity <= MAX_MSG_BSIZE && end < capacity && buffer->msg_bufc) {
                     const char *data = buffer->msg_bufc;
                     const unsigned count = capacity < kMsgbufLimit ? capacity : kMsgbufLimit;
@@ -552,17 +552,17 @@ bool Transport::submit(uint8_t opcode, uint32_t lba, uint16_t blocks)
     if (scsi) {
         command[kUpiuType] = 1;
         command[kUpiuFlags] = 0x40;
-        command[12] = transfer >> 24;
-        command[13] = transfer >> 16;
-        command[14] = transfer >> 8;
-        command[15] = transfer;
+        command[12] = static_cast<uint8_t>(transfer >> 24);
+        command[13] = static_cast<uint8_t>(transfer >> 16);
+        command[14] = static_cast<uint8_t>(transfer >> 8);
+        command[15] = static_cast<uint8_t>(transfer);
         command[16] = opcode;
-        command[18] = lba >> 24;
-        command[19] = lba >> 16;
-        command[20] = lba >> 8;
-        command[21] = lba;
-        command[23] = blocks >> 8;
-        command[24] = blocks;
+        command[18] = static_cast<uint8_t>(lba >> 24);
+        command[19] = static_cast<uint8_t>(lba >> 16);
+        command[20] = static_cast<uint8_t>(lba >> 8);
+        command[21] = static_cast<uint8_t>(lba);
+        command[23] = static_cast<uint8_t>(blocks >> 8);
+        command[24] = static_cast<uint8_t>(blocks);
         prdt[0] = physical + kData;
         prdt[3] = transfer - 1;
         syncDma(memory + kData, dataSync, true);
@@ -608,8 +608,11 @@ bool Transport::stop()
 
 Transport::~Transport()
 {
-    // A timed-out controller may still own these pages. Keep them wired.
-    if (!stop()) arena->retain();
+    // A timed-out controller may still own these pages. Keep them wired:
+    // detach() drops our ownership without releasing, so the descriptor is
+    // leaked on purpose. Manually retaining an OSSharedPtr is rejected by
+    // -Wossharedptr-misuse (Xcode 26.6 clang).
+    if (!stop()) arena.detach();
 }
 
 const char *checkRootLayout(Transport &ufs)
@@ -873,14 +876,14 @@ IOReturn ElishUfsProbe::readWindow(const RootWindow &window, IOMemoryDescriptor 
         const uint64_t cursor = offset + done;
         const uint64_t chunk = cursor / kVerifiedChunk;
         const uint64_t start = chunk * kVerifiedChunk;
-        const uint32_t lba = window.firstLba + start / kBlockBytes;
+        const uint32_t lba = static_cast<uint32_t>(window.firstLba + start / kBlockBytes);
         const uint64_t tail = window.bytes - start;
-        const uint32_t span = tail < kVerifiedChunk ? tail : kVerifiedChunk;
+        const uint32_t span = static_cast<uint32_t>(tail < kVerifiedChunk ? tail : kVerifiedChunk);
         if (verifiedLba != lba) {
             for (uint32_t copied = 0; copied < span;) {
                 const uint32_t remaining = span - copied;
                 const uint32_t needed = (remaining + kBlockBytes - 1) / kBlockBytes;
-                const uint16_t blocks = needed < kMaxRead ? needed : kMaxRead;
+                const uint16_t blocks = static_cast<uint16_t>(needed < kMaxRead ? needed : kMaxRead);
                 if (!ufs.read(lba + copied / kBlockBytes, blocks)) {
                     result = kIOReturnIOError;
                     break;
@@ -907,7 +910,7 @@ IOReturn ElishUfsProbe::readWindow(const RootWindow &window, IOMemoryDescriptor 
             }
             verifiedLba = lba;
         }
-        const uint32_t skip = cursor - start;
+        const uint32_t skip = static_cast<uint32_t>(cursor - start);
         const uint64_t remaining = bytes - done;
         const IOByteCount length = remaining < span - skip ? remaining : span - skip;
         const IOByteCount copied = buffer->writeBytes(done, verified + skip, length);
@@ -1032,7 +1035,7 @@ void ElishUfsProbe::runProbe()
 {
     const char *stage = ufs.open();
     uint32_t lba = 0, crc = 0, want = 0;
-    unsigned verified = 0;
+    unsigned verifiedReads = 0;
     if (!stage) {
         for (const auto &sample : kKnownReads) {
             lba = sample.lba;
@@ -1047,7 +1050,7 @@ void ElishUfsProbe::runProbe()
                 stage = "known-block CRC32";
                 break;
             }
-            ++verified;
+            ++verifiedReads;
         }
     }
     const bool stopped = ufs.stop();
@@ -1060,7 +1063,7 @@ void ElishUfsProbe::runProbe()
           stage ? stage : "known reads complete", ufs.mismatch.address,
           static_cast<uint32_t>(ufs.mismatch.observed >> 32), static_cast<uint32_t>(ufs.mismatch.observed),
           static_cast<uint32_t>(ufs.mismatch.expected >> 32), static_cast<uint32_t>(ufs.mismatch.expected),
-          ufs.address(), verified, stopped, faultsUnchanged, lba, crc, want,
+          ufs.address(), verifiedReads, stopped, faultsUnchanged, lba, crc, want,
           ufs.completion.doorbell, ufs.completion.interrupts, ufs.completion.ocs,
           ufs.completion.header, ufs.completion.status, ufs.completion.residual);
 }

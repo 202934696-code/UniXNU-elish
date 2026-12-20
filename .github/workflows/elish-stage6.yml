@@ -1,0 +1,127 @@
+name: elish stage6 macOS build
+
+on:
+  workflow_dispatch:
+    inputs:
+      xcode:
+        description: Xcode version on macos-26
+        required: true
+        default: "26.6"
+      steps:
+        description: Build steps
+        type: choice
+        options:
+          - kernel payload
+          - kernel
+        default: kernel payload
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elish-stage6-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - name: Check out UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          path: UniXNU
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install host tools
+        run: |
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison zstd openssl@3 blacktop/tap/ipsw
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Verify toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          for t in git make clang cmake ninja pkg-config bison unifdef ld.lld mformat mcopy dtc zstd ipsw xcodebuild; do
+            command -v "$t" >/dev/null || { echo "MISSING: $t"; exit 1; }
+          done
+
+      - name: Defconfig and fetch sources
+        working-directory: UniXNU
+        run: |
+          ./unixnu defconfig elish_defconfig -D ../device
+          ./unixnu fetch -D ../device
+
+      - name: Build prelinked XNU kernel
+        working-directory: UniXNU
+        run: ./unixnu build kernel -D ../device
+
+      - name: Prepare Stage 6 RestoreRamDisk and TrustCache
+        if: contains(inputs.steps, 'payload')
+        working-directory: UniXNU
+        run: |
+          ./unixnu ipsw fetch RestoreRamDisk RestoreTrustCache -D ../device
+          mkdir -p "$RUNNER_TEMP/stage6"
+          python3 - "$RUNNER_TEMP/stage6" <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, 'scripts')
+          from unixnu.ipsw import im4p_payload
+          raw = im4p_payload(pathlib.Path('out/ipsw/21H461/044-75545-038.dmg').read_bytes())
+          assert raw[32:36] == b'NXSB', f'Unexpected APFS magic: {raw[32:36]!r}'
+          pathlib.Path(f'{sys.argv[1]}/044-75545-038.raw.apfs').write_bytes(raw)
+          PY
+          python3 drivers/DarwinBoot/Test/packed_ramdisk.py \
+            "$RUNNER_TEMP/stage6/044-75545-038.raw.apfs" \
+            "$RUNNER_TEMP/stage6/044-75545-038.restore.dbr"
+          rm -f "$RUNNER_TEMP/stage6/044-75545-038.raw.apfs"
+          PYTHONPATH=scripts python3 ../device/scripts/prepare-restore-trust.py \
+            out/ipsw/21H461/044-75545-038.dmg.trustcache \
+            "$RUNNER_TEMP/stage6/restore-trust.bundle"
+
+      - name: Build Stage 6 payload
+        if: contains(inputs.steps, 'payload')
+        working-directory: UniXNU
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          ./unixnu build payload -D ../device \
+            --data-ramdisk "$RUNNER_TEMP/stage6/044-75545-038.restore.dbr" \
+            --trust-cache "$RUNNER_TEMP/stage6/restore-trust.bundle" \
+            --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID:-958bdc0f}"
+
+      - name: Upload Stage 6 build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-stage6-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            UniXNU/out/elish/*/*/kernel/kernel.macho
+            UniXNU/out/elish/*/*/kernel/kernel.json
+            UniXNU/out/elish/*/*/payload/payload.img
+            UniXNU/out/elish/*/*/payload/payload.json
+            UniXNU/out/elish/*/*/device-tree/hardware.dtb
+            UniXNU/out/elish/*/*/logs/*.log

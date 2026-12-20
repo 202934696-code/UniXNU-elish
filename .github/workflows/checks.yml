@@ -1,6 +1,5 @@
 name: device checks
 
-# 设备仓库的离线自检：不编译内核，只跑检查脚本与设备树抓取，用来在每次改动后快速发现结构性问题。
 on:
   push:
   pull_request:
@@ -12,9 +11,17 @@ permissions:
 jobs:
   offline-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: device
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          path: UniXNU
+          submodules: recursive
 
       - uses: actions/setup-python@v5
         with:
@@ -23,67 +30,26 @@ jobs:
       - name: Install dtc
         run: sudo apt-get update -qq && sudo apt-get install -y -qq device-tree-compiler
 
-      - name: board.toml parses
+      - name: Validate board.toml and scripts syntax
+        working-directory: device
         run: |
           python3 - <<'PY'
-          import tomllib
+          import ast, pathlib, tomllib
           board = tomllib.load(open('board.toml', 'rb'))
-          name = board.get('board', {}).get('name')
-          assert name == 'elish', f'unexpected board name: {name}'
-          print('board:', name, '| soc:', board['board'].get('soc'))
-          print('kernel.archives entries:', len(board['kernel']['archives']))
+          assert board.get('schema_version') == 2
+          assert board['board']['name'] == 'elish'
+          assert board['payload']['dram_size'] == '0x180000000'
+          assert board['userdata']['last_lba'] == 0x1d387fa
+          for f in pathlib.Path('scripts').glob('*.py'):
+              ast.parse(f.read_text())
+              print('py ok:', f)
           PY
 
-      - name: Offline preflight (check-elish.py)
-        run: python3 scripts/check-elish.py
-
-      - name: Vendored builders are present
+      - name: Verify Format 2 defconfig, status, and DTS compilation
+        working-directory: UniXNU
         run: |
-          missing=0
-          for f in scripts/build-arm-driver.py scripts/build-link-stubs.py scripts/build-platform-power.py \
-                   package/LinkStubs.c package/ShengPlatformPower.cpp scripts/patch-xnu-entry-probe.py; do
-            if [ -f "$f" ]; then echo "present: $f"; else echo "MISSING: $f"; missing=1; fi
-          done
-          exit "$missing"
-
-      - name: Patch scripts are syntactically valid
-        run: |
-          bash -n scripts/build-elish-uefi.sh
-          for f in scripts/*.py; do python3 -c "import ast,sys;ast.parse(open(sys.argv[1]).read())" "$f"; echo "py ok: $f"; done
-
-      - name: ADT generator refuses to invent values
-        run: |
-          if python3 scripts/make-elish-adt.py >/dev/null 2>&1; then
-            echo "::error::make-elish-adt.py succeeded without measurements; it must refuse"
-            exit 1
-          fi
-          echo "ok: refused without measurements (exit $?)"
-
-      - name: Fetch and compile the elish device tree (astide)
-        run: python3 scripts/fetch-elish-dts.py --fetch --source astide
-
-      - name: Device tree matches the recorded hash
-        run: |
-          python3 - <<'PY'
-          import hashlib, pathlib, sys
-          expected = 'f0a78df8c5916c99552d153f73eca39161722e20af71a7647428acc75e0d5d7a'
-          for candidate in (pathlib.Path('out/astide/elish.dtb'), pathlib.Path('out/elish.dtb')):
-              if candidate.exists():
-                  digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
-                  print(candidate, digest)
-                  if digest != expected:
-                      sys.exit(f'::error::{candidate} differs from the recorded hash {expected}')
-                  break
-          else:
-              sys.exit('::error::no merged DTB found')
-          PY
-
-      - name: Summary
-        if: always()
-        run: |
-          {
-            echo "## elish device checks"
-            echo
-            echo "board.toml + check-elish.py + vendored builders + DTS compile/hash."
-            echo "The kernel itself builds on the macOS workflow (see UniXNU's macos.yml)."
-          } >> "$GITHUB_STEP_SUMMARY"
+          ./unixnu defconfig elish_defconfig -D ../device
+          ./unixnu fetch -D ../device sm8250
+          ./unixnu status -D ../device
+          dtc -I dts -O dtb -i out/feeds/UniXNU-sm8250-common-*/dts -o /tmp/elish-hardware.dtb ../device/dts/elish.dts
+          ls -lh /tmp/elish-hardware.dtb

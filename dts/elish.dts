@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/*
+ * elish 板级设备树（官方 format 2：device:dts/elish.dts）。
+ * 共享资源由 feeds 钉的 SM8250 共享仓 dts/sm8250.dtsi 提供（include_dirs = ["soc:dts"]）。
+ * 硬件值全部来自本机 6GB/128GB (M2105K81AC) 实测证据。
+ */
+/include/ "sm8250.dtsi"
+
+/ {
+	model = "Xiaomi Pad 5 Pro Wi-Fi (elish)";
+	compatible = "xiaomi,elish", "qcom,sm8250";
+
+	chosen {
+	};
+
+	/*
+	 * DRAM：本机 6 GiB (M2105K81AC) 实测 /proc/iomem 0x80000000-0x1ffffffff (span = 0x180000000)。
+	 * ADT 生成器要求「一个启用的 memory 节点提供连续 DRAM range」，
+	 * 且 [payload] dram_size 须与 reg 尺寸一致（0x180000000）。
+	 */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x1 0x80000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		cmd_db: cmd-db@80860000 {
+			compatible = "qcom,cmd-db";
+			reg = <0x0 0x80860000 0x0 0x20000>;
+			no-map;
+		};
+
+		pil_gpu_region: pil_gpu_region@8681a000 {
+			reg = <0x0 0x8681a000 0x0 0x2000>;
+			no-map;
+		};
+	};
+};
+
+&ufs {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+
+&gmu {
+	status = "okay";
+};
+
+&gpu_smmu {
+	status = "okay";
+};

@@ -1,0 +1,3 @@
+# 设备板级 XNU 补丁，每行一个文件、按应用顺序；相对路径从本 series 所在目录解析。
+# Elish RAM-root diagnostic: PID1 numeric summary on top 4 rows of framebuffer.
+enuma-pid1-observer.patch

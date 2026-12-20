@@ -20,11 +20,13 @@ memory_map = "runtime-managed"
 userdata_geometry = "verified"
 uefi_platform = "ready"
 
-# Read from /dev/block/sda GPT over root ADB. The 4 KiB logical block size and
-# both GPT copies were validated against their CRCs on 2026-11-23.
+# Read-only dd of /dev/block/sda GPT from this unit's stock recovery (root adbd)
+# on 2026-12-20. 128 GB UFS: 125501964288 bytes, 4096-byte logical blocks,
+# last LBA 30640127. userdata is GPT partition 34 (/dev/block/sda34).
+# Primary GPT read(1,5) CRC32 0xcac8c9a9, backup read(last-4,5) CRC32 0xe378a5ff.
 [userdata]
-first_lba = 6619136
-last_lba = 61870314
+first_lba = 2686976
+last_lba = 30640122
 lba_bytes = 4096
 
 [kernel]
@@ -142,6 +144,10 @@ kernel_args = [
   "-no_slto_panic",
   "ml-timeout-lock-panic-scale=40",
   "elish-ufs-root=1",
+  # 只读阶段：runProbe() 逐个校验本机重测的 kKnownReads 七块 CRC32 后停在 panic
+  # 报告，不会进入 prepareRoot()，因此不要求 UFS 上已存在 SHNGROOT manifest。
+  # 正式安装构建时移除本行。
+  "elish-ufs-probe=1",
   "elish-aks=1",
   "elish-touch=1",
 ]

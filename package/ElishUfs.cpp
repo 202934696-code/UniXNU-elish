@@ -42,9 +42,11 @@ constexpr uint32_t kHostBase = 0x01d84000;
 constexpr uint32_t kGccUfsBase = 0x00177000;
 constexpr uint32_t kSmmuBase = 0x15000000;
 constexpr uint32_t kBlockBytes = 4096;
-constexpr uint32_t kLastLba = 61880319;
-constexpr uint32_t kUserdataLba = 6619136;
-constexpr uint32_t kUserdataLast = 61870314;
+// Geometry measured read-only on this 128 GB unit (sda, 4096-byte blocks,
+// 125501964288 bytes). The earlier pins described a 256 GB reference device.
+constexpr uint32_t kLastLba = 30640127;
+constexpr uint32_t kUserdataLba = 2686976;
+constexpr uint32_t kUserdataLast = 30640122;
 constexpr uint32_t kPublishedBlockBytes = 512;
 constexpr uint32_t kMaxRead = 5;
 constexpr uint32_t kDmaBytes = (2 + kMaxRead) * kBlockBytes;
@@ -70,18 +72,18 @@ constexpr uint32_t kSmmuControl = 0x00230406;
 // IHI 0062D.b §9.6.3: MTCFG (bit 20) is clear in both states.
 constexpr uint32_t kSmmuControlVariable = 1U << 18;
 
-// Native 4 KiB LBA and CRC32 from the independent Android and run42 reads.
+// Native 4 KiB LBA and CRC32 measured read-only on this unit before install.
 constexpr struct {
     uint32_t lba;
     uint32_t crc;
 } kKnownReads[] = {
-    {1,       0xfa250023},
-    {kUserdataLba, 0xa37c5576},
-    {6619392, 0xe26a269b},
-    {6619396, 0xdf21f342},
-    {8103176, 0xc71c0011},
-    {8103424, 0xc71c0011},
-    {8909823, 0xc71c0011},
+    {1,       0x3e1ea2f2},
+    {kUserdataLba, 0x0b8df0af},
+    {2687232, 0xc71c0011},
+    {2687236, 0xc71c0011},
+    {4171016, 0x4438eb03},
+    {4171264, 0xde845d74},
+    {4977663, 0xdd527245},
 };
 
 // Exact SHNGROOT v1 layout from the 21H461 build in the porting record.
@@ -131,7 +133,7 @@ constexpr uint32_t lastLba(RootWindow window)
 {
     return static_cast<uint32_t>(window.firstLba + (window.bytes - 1) / kBlockBytes);
 }
-static_assert(lastLba(kOS) < kSystemOS.firstLba && lastLba(kSystemOS) == 8909823 &&
+static_assert(lastLba(kOS) < kSystemOS.firstLba && lastLba(kSystemOS) == 4977663 &&
               lastLba(kSystemOS) <= kUserdataLast);
 // UniXNU's userdata layout reserves the last GiB for logs.
 constexpr uint32_t kDataLast = kUserdataLast - (1U << 30) / kBlockBytes;
@@ -139,7 +141,7 @@ constexpr uint32_t dataFirstLba(uint32_t blocks)
 {
     return blocks && blocks <= kDataLast - lastLba(kSystemOS) ? kDataLast + 1 - blocks : 0;
 }
-static_assert(dataFirstLba(786457) == 60821714 && kDataLast == 61608170);
+static_assert(dataFirstLba(786457) == 29591522 && kDataLast == 30377978);
 static_assert(dataFirstLba(0) == 0 && dataFirstLba(kDataLast - lastLba(kSystemOS) + 1) == 0);
 constexpr uint8_t kManifestSha256[] = {
     0xbc, 0x90, 0x8a, 0x6c, 0xf6, 0x64, 0x91, 0x05, 0x50, 0x77, 0x79, 0x85, 0x50, 0x66, 0x0f, 0x40,
@@ -619,10 +621,10 @@ const char *checkRootLayout(Transport &ufs)
 {
     // Both capture CRCs pin the GPT geometry whose header and entries were
     // validated on this device in run40. No external LBA enters the transport.
-    if (!ufs.read(1, 5) || crc32(ufs.data(), 5 * kBlockBytes) != 0x4f1522ce)
-        return "primary GPT differs from run40";
-    if (!ufs.read(kLastLba - 4, 5) || crc32(ufs.data(), 5 * kBlockBytes) != 0x294cad87)
-        return "backup GPT differs from run40";
+    if (!ufs.read(1, 5) || crc32(ufs.data(), 5 * kBlockBytes) != 0xcac8c9a9)
+        return "primary GPT differs from this unit's capture";
+    if (!ufs.read(kLastLba - 4, 5) || crc32(ufs.data(), 5 * kBlockBytes) != 0xe378a5ff)
+        return "backup GPT differs from this unit's capture";
     if (!ufs.read(kUserdataLba, 1)) return "userdata manifest read";
     if (memcmp(ufs.data(), "SHNGROOT", 8) != 0) return "userdata has no SHNGROOT manifest";
     SHA256_CTX context;

@@ -382,7 +382,22 @@ class Transport {
     uint32_t faults[3] = {};
     bool mayDma = false;
 
+    // Read-only snapshot of the most recent valid SMR/S2CR entries. It is
+    // diagnostic state only: no route, bank, type or translation setting is
+    // changed, and all checks below remain exact.
+    struct RouteSnapshot {
+        uint16_t group = 0;
+        uint16_t sid = 0;
+        uint16_t mask = 0;
+        uint8_t bank = 0;
+        uint8_t type = 0;
+    };
+    static constexpr unsigned kRouteLog = 12;
+    RouteSnapshot routeLog[kRouteLog] = {};
+    unsigned routeTotal = 0;
+
     const char *checkRoutes();
+    void recordRoute(unsigned group, uint32_t smr, uint32_t s2cr);
     bool expect32(uintptr_t base, uint32_t physicalBase, unsigned offset, uint32_t expected);
     bool sameFaults() const;
     bool submit(uint8_t opcode, uint32_t lba, uint16_t blocks);
@@ -409,6 +424,7 @@ public:
     bool faultsUnchanged() const { return physical && sameFaults(); }
     const uint8_t *data() const { return memory + kData; }
     uint32_t address() const { return physical; }
+    void formatRoutes(char *out, size_t size) const;
 };
 
 bool Transport::expect32(uintptr_t base, uint32_t physicalBase, unsigned offset, uint32_t expected)
@@ -417,6 +433,41 @@ bool Transport::expect32(uintptr_t base, uint32_t physicalBase, unsigned offset,
     if (observed == expected) return true;
     mismatch = {physicalBase + offset, observed, expected};
     return false;
+}
+
+void Transport::recordRoute(unsigned group, uint32_t smr, uint32_t s2cr)
+{
+    const unsigned slot = routeTotal < kRouteLog ? routeTotal : routeTotal % kRouteLog;
+    routeLog[slot] = {
+        static_cast<uint16_t>(group),
+        static_cast<uint16_t>(smr & 0x7fffU),
+        static_cast<uint16_t>((smr >> 16) & 0x7fffU),
+        static_cast<uint8_t>(s2cr & 0xffU),
+        static_cast<uint8_t>((s2cr >> 16) & 3U),
+    };
+    ++routeTotal;
+}
+
+void Transport::formatRoutes(char *out, size_t size) const
+{
+    if (!out || size == 0) return;
+    int written = snprintf(out, size, "ROUTES=%u", routeTotal);
+    if (written <= 0) return;
+    size_t used = static_cast<size_t>(written) < size ? static_cast<size_t>(written) : size - 1;
+    const unsigned shown = routeTotal < kRouteLog ? routeTotal : kRouteLog;
+    // Each entry is group:SID/mask>bank.type. The raw SMR valid bit and S2CR
+    // fault/IE state are not derived from these decoded fields, so this line
+    // is an observation aid, never an input to the ownership checks.
+    for (unsigned i = 0; i < shown && used + 1 < size; ++i) {
+        const RouteSnapshot &route = routeLog[i];
+        written = snprintf(out + used, size - used, " %u:%03x/%03x>%02x.%u",
+                           static_cast<unsigned>(route.group), static_cast<unsigned>(route.sid),
+                           static_cast<unsigned>(route.mask), static_cast<unsigned>(route.bank),
+                           static_cast<unsigned>(route.type));
+        if (written <= 0) break;
+        const size_t room = size - used;
+        used += static_cast<size_t>(written) < room ? static_cast<size_t>(written) : room - 1;
+    }
 }
 
 const char *Transport::checkRoutes()
@@ -441,6 +492,7 @@ const char *Transport::checkRoutes()
         const unsigned sid = smr & 0x7fff;
         const unsigned mask = (smr >> 16) & 0x7fff;
         const unsigned bank = s2cr & 0xff;
+        recordRoute(group, smr, s2cr);
         if (smr == UINT32_MAX || s2cr == UINT32_MAX) {
             mismatch = {kSmmuBase + offset, (uint64_t{smr} << 32) | s2cr, 0};
             return "SMMU invalid route (SMR:S2CR)";
@@ -1068,13 +1120,16 @@ void ElishUfsProbe::runProbe()
     const bool faultsUnchanged = ufs.faultsUnchanged();
     if (!stage && !stopped) stage = "queue stop";
     if (!stage && !faultsUnchanged) stage = "final SMMU fault state";
+    char routes[384];
+    ufs.formatRoutes(routes, sizeof(routes));
     panic("elish UFS %s\nreg=%08x got=%08x%08x want=%08x%08x\n"
-          "DMA=%08x reads=%u stopped=%d faults-same=%d\nLBA=%u CRC=%08x want=%08x\n"
+          "DMA=%08x reads=%u stopped=%d faults-same=%d\n%s\n"
+          "LBA=%u CRC=%08x want=%08x\n"
           "DBR=%x IS=%x OCS=%x UPIU=%08x/%08x res=%x",
           stage ? stage : "known reads complete", ufs.mismatch.address,
           static_cast<uint32_t>(ufs.mismatch.observed >> 32), static_cast<uint32_t>(ufs.mismatch.observed),
           static_cast<uint32_t>(ufs.mismatch.expected >> 32), static_cast<uint32_t>(ufs.mismatch.expected),
-          ufs.address(), verifiedReads, stopped, faultsUnchanged, lba, crc, want,
+          ufs.address(), verifiedReads, stopped, faultsUnchanged, routes, lba, crc, want,
           ufs.completion.doorbell, ufs.completion.interrupts, ufs.completion.ocs,
           ufs.completion.header, ufs.completion.status, ufs.completion.residual);
 }

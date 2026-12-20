@@ -29,7 +29,7 @@ lba_bytes = 4096
 
 [kernel]
 # The RAM block transport supports a bring-up root without UFS.
-defconfig = "elish_defconfig"
+defconfig = "elish_full_defconfig"
 # 顺序即应用顺序：arch → soc → os → device。
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ipados.config"]
 # 设备系列补丁必须在 os 之前：os 的 zzz-boot-progress.patch 依赖设备系列的
@@ -129,6 +129,7 @@ title = "elish：4 KiB XNU 到 panic 屏（阶段 1）"
 # DarwinBoot uses the live UEFI map to select usable memory and emits excluded ranges
 # for the XNU owner. The HOB screenshots are partial evidence, not the final UEFI map.
 skip_setup_tool = "scripts/seed-data-skip-setup.py"
+root_policies = "{tree}/build/elish-ufs/elish-root-digests.bin"
 panic_screen = true
 kernel_args = [
   "-v",
@@ -138,6 +139,9 @@ kernel_args = [
   "armcpu-diagnostics=1",
   "-no_slto_panic",
   "ml-timeout-lock-panic-scale=40",
+  "elish-ufs-root=1",
+  "elish-aks=1",
+  "elish-touch=1",
 ]
 
 [payload.adt]
@@ -189,4 +193,4 @@ home-button-type = 2
 unixnu = "../UniXNU"
 
 [package.defconfig]
-"ipados-17.7.11-21H461" = "elish_defconfig"
+"ipados-17.7.11-21H461" = "elish_full_defconfig"

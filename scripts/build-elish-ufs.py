@@ -74,7 +74,17 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     obj = out / 'ElishUfs.o'
     root = os.environ.get('UNIXNU_ELISH_ROOT_IMAGE')
-    if root:
+    precomputed = os.environ.get('UNIXNU_ELISH_ROOT_DIGESTS')
+    verified = bool(root or precomputed)
+    if precomputed:
+        source_bundle = Path(precomputed)
+        source_header = source_bundle.with_suffix('.h')
+        if not source_bundle.is_file() or not source_header.is_file():
+            raise SystemExit(f'precomputed root digests missing: {source_bundle}')
+        shutil.copyfile(source_bundle, out / 'elish-root-digests.bin')
+        shutil.copyfile(source_header, out / 'elish-root-digests.h')
+        print(f'RootPolicies: copied precomputed bundle {source_bundle}', flush=True)
+    elif root:
         build_root_digests(Path(root), out)
     else:
         (out / 'elish-root-digests.bin').unlink(missing_ok=True)

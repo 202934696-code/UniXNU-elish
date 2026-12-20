@@ -114,9 +114,10 @@ def main():
         stage_one_forbidden = {
             "CONFIG_XNU_NATIVE_UFS",
             "CONFIG_XNU_NATIVE_MOBILE_DISPLAY",
-            "CONFIG_XNU_NATIVE_LEGACY_DISPLAY",
             "CONFIG_XNU_NATIVE_ADRENO",
         }
+        if config_path.name != 'elish_full_defconfig':
+            stage_one_forbidden.add("CONFIG_XNU_NATIVE_LEGACY_DISPLAY")
         enabled = {
             line.split("=", 1)[0]: line.split("=", 1)[1]
             for line in config

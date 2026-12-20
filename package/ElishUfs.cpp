@@ -68,9 +68,16 @@ constexpr uint32_t kInterruptStatus = 0x20;
 constexpr uint32_t kContext2 = 0x82000;
 constexpr uint32_t kContext3 = 0x83000;
 constexpr uint32_t kSmmuControl = 0x00230406;
+// This 128 GB unit boots HyperOS 3 and leaves sCR0 at 0x0002f406. It differs
+// from the crystal run40/run44 pins in the global-control attribute bits only;
+// the UFS stream routes, context banks, translation tables, fault state and
+// idle queues are still checked exactly below. Accept this observed value as
+// a second pin rather than weakening any of those ownership checks.
+constexpr uint32_t kSmmuControlLocal = 0x0002f406;
 // Run36 SEC and run44 XNU differ from run40 by MemAttr[2] only.
 // IHI 0062D.b §9.6.3: MTCFG (bit 20) is clear in both states.
 constexpr uint32_t kSmmuControlVariable = 1U << 18;
+constexpr uint32_t kSmmuControlMtcfg = 1U << 20;
 
 // Native 4 KiB LBA and CRC32 measured read-only on this unit before install.
 constexpr struct {
@@ -415,8 +422,10 @@ bool Transport::expect32(uintptr_t base, uint32_t physicalBase, unsigned offset,
 const char *Transport::checkRoutes()
 {
     const uint32_t control = read32(smmu, 0);
-    if ((control & ~kSmmuControlVariable) != kSmmuControl) {
-        mismatch = {kSmmuBase, control, kSmmuControl};
+    const bool referenceControl = (control & ~kSmmuControlVariable) == kSmmuControl;
+    const bool localControl = control == kSmmuControlLocal;
+    if ((!referenceControl && !localControl) || (control & kSmmuControlMtcfg)) {
+        mismatch = {kSmmuBase, control, localControl ? kSmmuControlLocal : kSmmuControl};
         return "SMMU global control";
     }
     if (!expect32(smmu, kSmmuBase, 0x20, 0x4c017e57) ||

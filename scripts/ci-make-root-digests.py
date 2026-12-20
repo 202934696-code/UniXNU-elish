@@ -44,7 +44,15 @@ def detach(device):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def raw_size(dmg):
+    info = subprocess.check_output(['hdiutil', 'imageinfo', '-plist', str(dmg)], text=True)
+    return plistlib.loads(info)['Size Information']['Total Bytes']
+
+
 def digest_window(dmg, size):
+    actual = raw_size(dmg)
+    if actual != size:
+        raise SystemExit(f'{dmg}: raw disk is {actual} bytes, expected the pinned {size}')
     device, raw = attach_raw(dmg)
     try:
         table = bytearray()

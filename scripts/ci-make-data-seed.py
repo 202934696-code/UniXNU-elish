@@ -149,6 +149,13 @@ def main():
                 os.chmod(path, 0o755)
             os.chmod(data_mount / 'tmp', 0o1777)
             os.chown(data_mount / 'mobile/tmp', 501, 501)
+            # The Setup verifier needs mobile/Library/Preferences; a fresh OS
+            # skeleton may not carry it, so create the mobile-owned chain.
+            for rel in ('mobile', 'mobile/Library', 'mobile/Library/Preferences'):
+                path = data_mount / rel
+                path.mkdir(parents=True, exist_ok=True)
+                os.chmod(path, 0o755)
+                os.chown(path, 501, 501)
             skip_setup = args.device / 'scripts/elish-skip-setup.py'
             run([sys.executable, skip_setup, data_mount, 'write'])
             run([sys.executable, skip_setup, data_mount, 'verify'])

@@ -123,7 +123,7 @@ UNIXNU_ELISH_ROOT_DIGESTS="$INPUTS/root-digests/elish-root-digests.bin" \
   python3 "$CORE/unixnu" build kernel -D "$DEVICE" --os "$PROFILE" -j "$JOBS"
 
 # Xcode 26.3 places real instructions in the legacy stage-1 entry cave. The UFS
-# route probe only needs the stage-2 marker and panic screen; skip stage 1 so the
+# route probe only needs the panic screen here; skip legacy stage markers so the
 # untouched 26.6 probe path remains unchanged.
 python3 - "$CORE/scripts/patch-xnu-entry-probe.py" <<'PY'
 from pathlib import Path
@@ -134,19 +134,28 @@ old_check = """    for va in CAVES.values():
         if any(data[file_offset(va):file_offset(va) + CAVE_SIZE]):
             raise SystemExit(f'Padding at {va:#x} is not empty')
 """
-new_check = """    usable = {stage: va for stage, va in CAVES.items()
-              if stage != 1 and not any(data[file_offset(va):file_offset(va) + CAVE_SIZE])}
-    if 2 not in usable:
-        raise SystemExit('No unused stage 2 entry probe cave in this kernel')
-    CAVES.clear()
-    CAVES.update(usable)
+new_check = """    CAVES.clear()
 """
 old_sites = """    sites = [(ENTRY_VA, 1, {'target': START_FIRST_CPU}),
              (MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
 """
-new_sites = """    sites = [(MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
+new_sites = """    sites = []
 """
-changes = ((old_check, new_check), (old_sites, new_sites))
+old_panic = """        PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
+"""
+new_panic = """        if sites:
+            PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
+        else:
+            span = 0x1000
+            candidate = PANIC_CAVE_END - span
+            while candidate > PANIC_CAVE_END - 0x10000 and any(
+                    data[file_offset(candidate):file_offset(candidate) + span]):
+                candidate -= 0x10
+            if candidate <= PANIC_CAVE_END - 0x10000:
+                raise SystemExit('No empty panic-screen cave in this kernel')
+            PANIC_CAVE = candidate
+"""
+changes = ((old_check, new_check), (old_sites, new_sites), (old_panic, new_panic))
 for old, new in changes:
     if old in t:
         t = t.replace(old, new, 1)

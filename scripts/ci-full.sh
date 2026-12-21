@@ -138,7 +138,8 @@ new_check = """    usable = {stage: va for stage, va in CAVES.items()
               if stage != 1 and not any(data[file_offset(va):file_offset(va) + CAVE_SIZE])}
     if 2 not in usable:
         raise SystemExit('No unused stage 2 entry probe cave in this kernel')
-    CAVES = usable
+    CAVES.clear()
+    CAVES.update(usable)
 """
 old_sites = """    sites = [(ENTRY_VA, 1, {'target': START_FIRST_CPU}),
              (MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]

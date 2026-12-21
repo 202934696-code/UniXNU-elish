@@ -122,51 +122,6 @@ PY
 UNIXNU_ELISH_ROOT_DIGESTS="$INPUTS/root-digests/elish-root-digests.bin" \
   python3 "$CORE/unixnu" build kernel -D "$DEVICE" --os "$PROFILE" -j "$JOBS"
 
-# Xcode 26.3 places real instructions in the legacy stage-1 entry cave. The UFS
-# route probe only needs the panic screen here; skip legacy stage markers so the
-# untouched 26.6 probe path remains unchanged.
-python3 - "$CORE/scripts/patch-xnu-entry-probe.py" <<'PY'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-t = p.read_text()
-old_check = """    for va in CAVES.values():
-        if any(data[file_offset(va):file_offset(va) + CAVE_SIZE]):
-            raise SystemExit(f'Padding at {va:#x} is not empty')
-"""
-new_check = """    CAVES.clear()
-"""
-old_sites = """    sites = [(ENTRY_VA, 1, {'target': START_FIRST_CPU}),
-             (MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
-"""
-new_sites = """    sites = []
-"""
-old_panic = """        PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
-"""
-new_panic = """        if sites:
-            PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
-        else:
-            span = 0x1000
-            candidate = PANIC_CAVE_END - span
-            while candidate > PANIC_CAVE_END - 0x10000 and any(
-                    data[file_offset(candidate):file_offset(candidate) + span]):
-                candidate -= 0x10
-            if candidate <= PANIC_CAVE_END - 0x10000:
-                raise SystemExit('No empty panic-screen cave in this kernel')
-            PANIC_CAVE = candidate
-"""
-changes = ((old_check, new_check), (old_sites, new_sites), (old_panic, new_panic))
-for old, new in changes:
-    if old in t:
-        t = t.replace(old, new, 1)
-    elif new in t:
-        pass
-    else:
-        raise SystemExit('unexpected patch-xnu-entry-probe.py layout')
-p.write_text(t)
-print('patched', p)
-PY
-
 # Payload: verified UFS root policies, original trust cache, 1 GiB RAM Data seed.
 python3 "$CORE/unixnu" build payload -D "$DEVICE" --os "$PROFILE" --uefi "$UEFI" \
   --data-ramdisk "$INPUTS/data-seed.dbr" \

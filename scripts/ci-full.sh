@@ -122,6 +122,41 @@ PY
 UNIXNU_ELISH_ROOT_DIGESTS="$INPUTS/root-digests/elish-root-digests.bin" \
   python3 "$CORE/unixnu" build kernel -D "$DEVICE" --os "$PROFILE" -j "$JOBS"
 
+# Xcode 26.3 places real instructions in the legacy stage-1 entry cave. The UFS
+# route probe only needs the stage-2 marker and panic screen; skip stage 1 so the
+# untouched 26.6 probe path remains unchanged.
+python3 - "$CORE/scripts/patch-xnu-entry-probe.py" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+t = p.read_text()
+old_check = """    for va in CAVES.values():
+        if any(data[file_offset(va):file_offset(va) + CAVE_SIZE]):
+            raise SystemExit(f'Padding at {va:#x} is not empty')
+"""
+new_check = """    usable = {stage: va for stage, va in CAVES.items()
+              if stage != 1 and not any(data[file_offset(va):file_offset(va) + CAVE_SIZE])}
+    if 2 not in usable:
+        raise SystemExit('No unused stage 2 entry probe cave in this kernel')
+    CAVES = usable
+"""
+old_sites = """    sites = [(ENTRY_VA, 1, {'target': START_FIRST_CPU}),
+             (MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
+"""
+new_sites = """    sites = [(MMU_ENABLE_VA, 2, {'target': MMU_ENABLE_VA + 4})]
+"""
+changes = ((old_check, new_check), (old_sites, new_sites))
+for old, new in changes:
+    if old in t:
+        t = t.replace(old, new, 1)
+    elif new in t:
+        pass
+    else:
+        raise SystemExit('unexpected patch-xnu-entry-probe.py layout')
+p.write_text(t)
+print('patched', p)
+PY
+
 # Payload: verified UFS root policies, original trust cache, 1 GiB RAM Data seed.
 python3 "$CORE/unixnu" build payload -D "$DEVICE" --os "$PROFILE" --uefi "$UEFI" \
   --data-ramdisk "$INPUTS/data-seed.dbr" \

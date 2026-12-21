@@ -78,6 +78,12 @@ constexpr uint32_t kSmmuControlLocal = 0x0002f406;
 // IHI 0062D.b §9.6.3: MTCFG (bit 20) is clear in both states.
 constexpr uint32_t kSmmuControlVariable = 1U << 18;
 constexpr uint32_t kSmmuControlMtcfg = 1U << 20;
+// A further unit leaves sCR0 at 0x002f0406 (elish-ufs-probe, 2026-12-21). It is
+// kSmmuControl with MemAttr[3:0] = 0xf instead of 0x3: only bits 19 and 18 differ
+// from the crystal run40/run44 pin, and MemAttr[2] already varies between runs.
+// MTCFG (bit 20) is still clear. Pin the value exactly; the route, context bank
+// and fault checks below are unchanged.
+constexpr uint32_t kSmmuControlLocal2 = 0x002f0406;
 
 // Native 4 KiB LBA and CRC32 measured read-only on this unit before install.
 constexpr struct {
@@ -474,7 +480,7 @@ const char *Transport::checkRoutes()
 {
     const uint32_t control = read32(smmu, 0);
     const bool referenceControl = (control & ~kSmmuControlVariable) == kSmmuControl;
-    const bool localControl = control == kSmmuControlLocal;
+    const bool localControl = control == kSmmuControlLocal || control == kSmmuControlLocal2;
     if ((!referenceControl && !localControl) || (control & kSmmuControlMtcfg)) {
         mismatch = {kSmmuBase, control, localControl ? kSmmuControlLocal : kSmmuControl};
         return "SMMU global control";

@@ -1,0 +1,80 @@
+name: elish full crystal build
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe, prepare, or build"
+        type: choice
+        options: ["probe", "prepare", "build"]
+        default: "probe"
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    runs-on: macos-26-xlarge
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: crystal-full
+          path: device
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: crystalWinter666/uefi-elish
+          ref: f03839d31a3f07e9e4b032fcf850ac0dfb9961a0
+          path: uefi-elish
+          submodules: recursive
+      - name: environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          python3 --version
+          df -h /
+          uname -m
+      - name: build
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID || '958bdc0f' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: bash device/scripts/ci-full.sh "$MODE"
+      - name: inputs and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-full-${{ inputs.mode }}-inputs
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            UniXNU/out/elish-full-inputs/*.json
+            UniXNU/out/elish-full-inputs/*.log
+            UniXNU/out/elish-full-inputs/trust.bundle
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.bin
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.h
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/logs/*.log
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/package.manifest.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/boot/boot.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/payload/payload.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/kernel/kernel.json
+      - name: full image
+        if: inputs.mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-full-build
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            UniXNU/out/elish-full-inputs/boot-full.img
+            UniXNU/out/elish-full-inputs/payload-full.img
+            UniXNU/out/elish-full-inputs/kernel-full.macho
+            UniXNU/out/elish-full-inputs/data-seed.json

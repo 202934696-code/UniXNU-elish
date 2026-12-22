@@ -1,0 +1,30 @@
+version = 1
+[boot]
+timeout = 3
+default = "xnu"
+[ui]
+theme = "oc-like"
+[kits]
+autoload = false
+[[entry]]
+id = "xnu"
+title = "elish：4 KiB XNU 到 panic 屏（阶段 1）"
+type = "xnu"
+path = "Payloads/kernel.macho"
+initrd = "Payloads/scratch-data.img"
+args = "-v serial=3 debug=0x14e kt_fixed_zones=120 armcpu-diagnostics=1 -no_slto_panic ml-timeout-lock-panic-scale=40 elish-ufs-root=1 elish-aks=1 elish-touch=1 smp=1 offline-mobile-graphics-load=1 offline-legacy-phase=4 offline-legacy-register=1 offline-legacy-pm=1 offline-legacy-gop=1 offline-legacy-transfer=1 offline-legacy-retire=1 offline-legacy-validate=1"
+[[entry]]
+id = "reset"
+title = "Restart"
+type = "action"
+action = "reset"
+[[entry]]
+id = "shutdown"
+title = "Power off"
+type = "action"
+action = "shutdown"
+[[entry]]
+id = "tools"
+title = "Tools"
+type = "action"
+action = "tools"

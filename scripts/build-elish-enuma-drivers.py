@@ -333,7 +333,9 @@ def write_fw_blob_header(fw_path, out_path):
     out_path.write_text('\n'.join(lines) + '\n')
 
 
-def write_a650_fw_blobs_header(adreno_dir, out_path):
+def write_a650_fw_blobs_header(adreno_dirs, out_path):
+    if isinstance(adreno_dirs, (str, Path)):
+        adreno_dirs = [Path(adreno_dirs)]
     blobs = (('g_a650_gmu_fw', 'a650_gmu.bin'),
              ('g_a650_sqe_fw', 'a650_sqe.fw'),
              ('g_a650_zap_fw', 'a650_zap.elf'))
@@ -341,8 +343,13 @@ def write_a650_fw_blobs_header(adreno_dir, out_path):
              '#pragma once', '#include <stdint.h>']
     hashes, missing = {}, []
     for sym, name in blobs:
-        fw_path = adreno_dir / name
-        if fw_path.is_file():
+        fw_path = None
+        for d in adreno_dirs:
+            cand = Path(d) / name
+            if cand.is_file() and cand.stat().st_size >= 0x40:
+                fw_path = cand
+                break
+        if fw_path is not None:
             data = fw_path.read_bytes()
             require(len(data) >= 0x40, f'invalid Adreno firmware blob: {fw_path}')
             hashes[name] = sha(fw_path)
@@ -454,13 +461,12 @@ def main():
         shutil.copyfile(prebuilt, objdir / 'nvt36523_fw_blob.h')
         print('note: using pregenerated nvt36523_fw_blob.h', flush=True)
 
-    fw_adreno = DEVICE / '.cache/firmware/adreno'
-    if not fw_adreno.is_dir():
-        fw_adreno = pkg / 'firmware/adreno'
-    gpu_hashes, gpu_missing = write_a650_fw_blobs_header(fw_adreno, objdir / 'a650_fw_blobs.h')
+    fw_adreno_dirs = [DEVICE / '.cache/firmware/adreno', pkg / 'firmware/adreno']
+    gpu_hashes, gpu_missing = write_a650_fw_blobs_header(fw_adreno_dirs, objdir / 'a650_fw_blobs.h')
     if gpu_missing:
         print(f'WARNING: Adreno firmware missing {gpu_missing}; GPU will not start '
-              f'(place blobs in {DEVICE / ".cache/firmware/adreno"} and rebuild)', flush=True)
+              f'(place blobs in {DEVICE / ".cache/firmware/adreno"} or '
+              f'{pkg / "firmware/adreno"} and rebuild)', flush=True)
 
     for hdr in ('A650Gmu.h', 'A650GmuPower.h', 'A650GmuRegions.h'):
         shutil.copyfile(sm8250_gpu_dir / hdr, objdir / hdr)

@@ -134,7 +134,10 @@ skip_setup_tool = "scripts/seed-data-skip-setup.py"
 # RootPolicies 由 ci-full.sh 以 --root-policies 显式传入（SHNGROOT 摘要束）。
 # 不在此声明 root_policies：那会触发 UniXNU 的 verified-root 策略预检，
 # 而 21H461 没有对应的 scripts/policies 策略集。
-panic_screen = true
+# panic screen 需要 panic() 后面的空洞 padding，Xcode 26.3 的代码布局把它填掉了
+# （macos-15 构建在 patch-xnu-entry-probe.py 报 "No empty panic-screen cave"）。
+# 先关掉以解锁 macos-15 构建线；等 cave 修补器支持动态寻洞后再打开。
+panic_screen = false
 kernel_args = [
   "-v",
   "serial=3",

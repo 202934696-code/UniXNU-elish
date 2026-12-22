@@ -47,7 +47,7 @@ archives = [
   "build-software-aes-bindings.py",
   "component:AppleKeyStoreState",
   "build-elish-touch.py",
-  "build-elish-touch-hid.py",
+  "build-elish-enuma-drivers.py",
   "build-elish-ufs.py",
   "bind-elish-ram-block.py",
   "build-mockfs-fixture.py",

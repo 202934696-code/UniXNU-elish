@@ -31,6 +31,7 @@ extern "C" void elish_key_store_start();
 void elish_touch_start();
 void elish_touch_log();
 void elish_touch_deadline_snapshot();
+__attribute__((weak)) void elish_enuma_drivers_start();
 extern "C" void elish_key_store_snapshot(char *out, size_t size);
 #if ELISH_LEGACY_DISPLAY
 extern "C" void elish_snapshot_display(unsigned values[8]);
@@ -859,7 +860,8 @@ extern "C" void elish_report_data_mount(const char *device, const char *uuid)
     strlcpy(dataMountUuid, uuid, sizeof(dataMountUuid));
     __atomic_store_n(&dataMountConfirmed, 1, __ATOMIC_RELEASE);
     elish_key_store_start();
-    elish_touch_start();
+    if (elish_enuma_drivers_start) elish_enuma_drivers_start();
+    else elish_touch_start();
 }
 
 extern "C" int elish_system_root_authorized(dev_t device)

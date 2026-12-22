@@ -1,0 +1,109 @@
+name: elish full crystal build (runner probe)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe, prepare, or build"
+        type: choice
+        options: ["probe", "prepare", "build"]
+        default: "probe"
+      runner:
+        description: "GitHub-hosted macOS runner label"
+        type: choice
+        options: ["macos-15", "macos-15-intel", "macos-26-intel", "macos-26"]
+        default: "macos-15"
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: crystal-full
+          path: device
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e7bddb9a7eecdcf81f36da9fa38bd9d4d3f155c2
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: crystalWinter666/uefi-elish
+          ref: f03839d31a3f07e9e4b032fcf850ac0dfb9961a0
+          path: uefi-elish
+          submodules: recursive
+      - name: select Xcode 26.3 if present
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          fi
+      - name: drop Xcode 26.3 unsupported warning flags
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          flags = ["'-Wno-unnecessary-virtual-specifier', ", "'-Wno-ms-bitfield-padding', "]
+          for base in (Path('UniXNU'), Path('device')):
+              scripts = base / 'scripts'
+              if not scripts.is_dir():
+                  continue
+              for path in scripts.glob('*.py'):
+                  before = path.read_text()
+                  after = before
+                  for flag in flags:
+                      after = after.replace(flag, '')
+                  if after != before:
+                      path.write_text(after)
+                      print('patched', path)
+          PY
+      - name: environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          python3 --version
+          sysctl -n hw.ncpu hw.memsize || true
+          df -h /
+      - name: build
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID || '958bdc0f' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: bash device/scripts/ci-full.sh "$MODE"
+      - name: inputs and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-full-${{ inputs.mode }}-${{ inputs.runner }}-inputs
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            UniXNU/out/elish-full-inputs/*.json
+            UniXNU/out/elish-full-inputs/*.log
+            UniXNU/out/elish-full-inputs/trust.bundle
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.bin
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.h
+            UniXNU/out/elish-full-inputs/root-digests/elish-root-digests.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/logs/*.log
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/package.manifest.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/boot/boot.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/payload/payload.json
+            UniXNU/out/elish/ipados-17.7.11-21H461/elish_full/kernel/kernel.json
+      - name: full image
+        if: inputs.mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-full-build-${{ inputs.runner }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            UniXNU/out/elish-full-inputs/boot-full.img
+            UniXNU/out/elish-full-inputs/payload-full.img
+            UniXNU/out/elish-full-inputs/kernel-full.macho
+            UniXNU/out/elish-full-inputs/data-seed.json

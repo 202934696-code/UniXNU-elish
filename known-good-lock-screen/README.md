@@ -14,6 +14,10 @@
 | 启动参数 | `unixnu.toml` | `c80d527d290b9d1939e0c029a8ee7f196483c3f8c3e602eea44bd87b7c0ab6f6` |
 | 完整 boot.img | `boot-gop-clean-noramonly.img`（Release asset） | `fa88a3ba47a522ced708c4ff8bd09099eeb31c74aa9895b6007a4fe146d706f7` |
 
+二进制下载（GitHub Release `known-good-lock-screen`）：
+- `kernel.macho`：https://github.com/202934696-code/UniXNU-elish/releases/download/known-good-lock-screen/kernel.macho
+- `boot-gop-clean-noramonly.img`：https://github.com/202934696-code/UniXNU-elish/releases/download/known-good-lock-screen/boot-gop-clean-noramonly.img
+
 `kernel.macho` 由 CI probe4 内核 `a4d02ffb6e0b172d9303c4fc756c38c9717ac57cd908117561520dda194e92d8` 施加 `patch_brk_ring.py` 得到；该补丁是 SpringBoard BRK 诊断环形缓冲，**硬编码 VA**（`HOLE=0xfffffff007a3bcc4`、`SCR=0xfffffff007b7e000` 等），只能用于这一版段布局，不能直接套到段布局后移 0x88000 的 enuma 新内核。
 
 ## 为什么这些补丁不在 CI 里

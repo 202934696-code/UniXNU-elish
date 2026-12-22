@@ -90,8 +90,8 @@ path.write_text(text)
 print(f'bound CONFIG_XNU_OWNER_DATA_VOLUME_UUID={uuid}')
 PY
 
-# Pass 1: build the reference kernel with the legacy display archive disabled.
-# The display archive builder audits this prelinked kernel before it can build.
+# Pass 1: build the reference kernel with legacy display disabled and without HID.
+# The display and HID archive builders audit this prelinked kernel before they can build.
 python3 - "$ACTIVE_CONFIG" <<'PY'
 import sys
 from pathlib import Path
@@ -107,7 +107,14 @@ UNIXNU_ELISH_ROOT_DIGESTS="$INPUTS/root-digests/elish-root-digests.bin" \
   python3 "$CORE/unixnu" build kernel -D "$DEVICE" --os "$PROFILE" -j "$JOBS"
 test -f "$CORE/out/elish/$PROFILE/$CONFIG_NAME/kernel/kernel.macho"
 
-# Pass 2: enable legacy display and rebuild against the reference kernel.
+# Save pass-1 kernel + json as the HID reference (pass-2 overwrites the same path).
+HID_REF_DIR="$INPUTS/hid-ref"
+mkdir -p "$HID_REF_DIR"
+cp "$CORE/out/elish/$PROFILE/$CONFIG_NAME/kernel/kernel.macho" "$HID_REF_DIR/kernel.macho"
+cp "$CORE/out/elish/$PROFILE/$CONFIG_NAME/kernel/kernel.json" "$HID_REF_DIR/kernel.json"
+echo "HID reference saved: $(sha256sum "$HID_REF_DIR/kernel.macho")"
+
+# Pass 2: enable legacy display + touch HID bridge and rebuild against the reference kernel.
 python3 - "$ACTIVE_CONFIG" <<'PY'
 import re, sys
 from pathlib import Path
@@ -117,8 +124,17 @@ text, count = re.subn(r'^CONFIG_XNU_NATIVE_LEGACY_DISPLAY=.*$',
                       'CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y', text, flags=re.M)
 if count != 1:
     raise SystemExit('missing CONFIG_XNU_NATIVE_LEGACY_DISPLAY')
+# Add the HID bridge archive to the link line (force_load so the bridge vtable is kept).
+text, count = re.subn(r'^(CONFIG_XNU_EXTRA_LD_ARCHIVES=".*?)"$',
+                      r'\1 -Wl,-force_load,{tree}/build/elish-touch-hid/libElishTouchHid.a"',
+                      text, flags=re.M)
+if count != 1:
+    raise SystemExit('missing CONFIG_XNU_EXTRA_LD_ARCHIVES')
 path.write_text(text)
+print('enabled CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y and libElishTouchHid.a')
 PY
+export UNIXNU_ELISH_TOUCH_HID=1
+export UNIXNU_ELISH_TOUCH_HID_REFERENCE="$HID_REF_DIR/kernel.macho"
 UNIXNU_ELISH_ROOT_DIGESTS="$INPUTS/root-digests/elish-root-digests.bin" \
   python3 "$CORE/unixnu" build kernel -D "$DEVICE" --os "$PROFILE" -j "$JOBS"
 
